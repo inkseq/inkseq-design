@@ -585,6 +585,43 @@ await journey(
   },
 );
 
+// Voice-over in Edit (h3-studio#997). The dialog once took the whole page down when the voice
+// list arrived, and no journey opened it. Quotes only: nothing is spoken and nothing is charged.
+await journey(
+  'Edit: the voice-over dialog lists voices by name and quotes a script',
+  () => QA_USER,
+  async (open) => {
+    const p = await open(QA_USER);
+    const where = await qaShot(p);
+    await p.goto(BASE + '/?view=workspace&project=' + encodeURIComponent(where.project));
+    await p.locator('.sb-stages').getByText('剪辑', { exact: true }).click();
+    await p.getByRole('button', { name: '加配乐 / 配音' }).click({ timeout: 60000 });
+    await p.getByRole('menuitem', { name: '旁白…' }).click();
+    const dialog = p.locator('dialog[open]').filter({ hasText: '旁白稿' });
+    const names = dialog.locator('select option');
+    await names
+      .first()
+      .waitFor({ state: 'attached', timeout: 20000 })
+      .catch(() => {
+        throw Error('the voice-over dialog offers no voice');
+      });
+    const labels = await names.allTextContents();
+    expect(
+      labels.every((label) => label.trim() && !label.includes('[object')),
+      'a voice in the voice-over dialog has no readable name',
+    );
+    const make = dialog.getByRole('button', { name: '生成旁白' });
+    expect(await make.isDisabled(), 'the voice-over can be made with an empty script');
+    const quoted = p.waitForResponse((r) => r.url().endsWith('/speech/quote'), { timeout: 20000 });
+    await dialog.locator('textarea').fill('夜里的雨停了。');
+    expect((await quoted).status() === 200, 'the voice-over quote was refused');
+    await settle(p, 500);
+    expect(!(await make.isDisabled()), 'the voice-over cannot be made after a script is written');
+    await dialog.getByRole('button', { name: '取消' }).click();
+    return p;
+  },
+);
+
 // Fields the studio reads from each API response (h3-studio#665). A backend change that drops
 // one fails here after the staging deploy, before promotion. Keep in step with the readers in
 // cloud-controller.js, StoryboardWorkbench.jsx, TakeReview.jsx, CreditsUI.jsx and settings.
